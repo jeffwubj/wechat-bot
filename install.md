@@ -22,6 +22,7 @@ Pick **one** path that matches where your AI bot runs. Follow that section in or
 2. Register MCP tool `we_send_reply`
 3. Scan QR + allowlist yourself
 4. Install OS auto-start (`serve` daemon)
+5. Install the 15‑minute watchdog automation (required)
 
 **[Jump to Local steps →](#local--orca-always-on-desktop)**
 
@@ -86,7 +87,7 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 | 3 | MCP tool | `we_send_reply` listed on that Bot |
 | 4 | Login + bind | QR scanned, `--allow` set to your WeChat id |
 | 5 | Autostart | `autostart … status` shows installed + daemon alive |
-| 6 | Optional watchdog | Orca automation created (recommended) |
+| 6 | Watchdog | 15‑minute Orca automation created (required) |
 | 7 | Acceptance | WeChat `hello` gets a reply |
 
 ## Local rules
@@ -267,15 +268,25 @@ node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action status --profile <BOT_SLUG>
 node "<ABS_REPO_DIR>/src/cli.mjs" status --profile <BOT_SLUG>
 ```
 
-## L6 — Optional Orca watchdog
+## L6 — Watchdog (required)
 
-Wakes only when the daemon is down or login is stale (`stale_token`):
+**Do not ask** whether to add this. Create it automatically after L5 succeeds so the local Bot stays consistent: the OS daemon does the long-poll, and this automation only wakes when something is broken.
+
+Idempotent: if `orca automations list --json` already shows `WeChat-Bot Watchdog (<BOT_SLUG>)`, skip create.
 
 ```bash
 orca automations create --bot <BOT_NAME> --name "WeChat-Bot Watchdog (<BOT_SLUG>)" \
   --trigger "*/15 * * * *" \
+  --runs-in chat \
+  --results-to chat \
   --precheck "node -e \"const fs=require('fs'),p=require('path'),os=require('os');const dir=p.join(os.homedir(),'.wechat-bot','profiles','<BOT_SLUG>');try{const st=JSON.parse(fs.readFileSync(p.join(dir,'state.json'),'utf8'));if(st.status==='stale_token')process.exit(0);const lk=JSON.parse(fs.readFileSync(p.join(dir,'daemon.lock'),'utf8'));process.kill(lk.pid,0);process.exit(1);}catch{process.exit(0);}\"" \
-  --prompt "WeChat-Bot (<BOT_SLUG>) daemon is offline or WeChat login is stale (errcode=-14). Check status/autostart; restart if needed; if stale_token, regenerate a QR for re-scan." --json
+  --prompt "WeChat-Bot Local watchdog for profile <BOT_SLUG> at <ABS_REPO_DIR>.\n\n1) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" status --profile <BOT_SLUG>\n2) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action status --profile <BOT_SLUG>\n3) If daemon is down / autostart missing: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action install --profile <BOT_SLUG>\n4) If status/login is stale_token or errcode -14: run login-start (no --watch-bg), show qr_markdown + choice_card (Scanned / Refresh QR / verify-code), then after Scanned run login-wait and re-bind --allow to the scanner userId if needed, then re-install autostart.\n5) Keep chat minimal — no tokens, no state.json. Prefer choice cards over asking the owner to type.\n6) Local path uses the always-on serve daemon for pull/wait; do not switch this profile to grok listen." --json
+```
+
+Confirm it exists:
+
+```bash
+orca automations list --json
 ```
 
 ## L7 — Acceptance
