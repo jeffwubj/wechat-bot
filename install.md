@@ -93,7 +93,7 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 
 1. **OS-aware.** Detect `darwin` / `win32` / `linux`. Do not use `chmod` / `pkill` / bash-only syntax on Windows.
 2. **One profile per Bot.** `BOT_SLUG` = lowercase `[a-z0-9_-]` from the Bot name. State lives in `~/.wechat-bot/profiles/<BOT_SLUG>/` (Windows: `%USERPROFILE%\.wechat-bot\profiles\<BOT_SLUG>\`). Never overwrite another Bot’s profile.
-3. **Quiet toward the user.** Show a scannable QR **image** (`qr_markdown`), not a bare URL. Never print `bot_token`, `state.json`, or raw stack traces into chat.
+3. **Quiet toward the user.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `New QR` / verify-code) — never ask them to type `scanned`, and never paste a bare login URL. Never print `bot_token`, `state.json`, or raw stack traces into chat.
 4. **Secure by default.** After login, allowlist only the scanner’s `ilink_user_id`.
 
 ## L1 — Prerequisites
@@ -195,6 +195,8 @@ You should see `we_send_reply`.
 node "<ABS_REPO_DIR>/src/cli.mjs" login-start --profile <BOT_SLUG>
 ```
 
+**Do not pass `--watch-bg` on the Local path.** A silent background wait cannot show **New QR** / verify-code choices, and the user has no obvious way to tell the Bot they finished scanning. Poll only after they pick an option.
+
 **Display rule (critical for Orca Home):** iLink’s `qrcode_img_content` is a **URL**, not an image. Orca chat often shows bare URLs as plain text, so the user cannot scan them.
 
 From the JSON, prefer these fields:
@@ -204,16 +206,20 @@ From the JSON, prefer these fields:
 | `qr_markdown` | **Paste this into chat as-is** — renders a scannable QR image |
 | `qr_image_url` | Alternate: attach / embed as an image |
 | `user_hint` | One-line scan instructions under the image |
+| `choice_card` | **Required** — present as clickable choices (do not ask them to type `scanned`) |
 | `qrcode_url` | Backup only — do **not** paste this alone |
 
-Required chat shape:
+Required chat shape (one message):
 
 1. Emit `qr_markdown` (or an embedded image from `qr_image_url`).
-2. Under it, print `user_hint` (or: WeChat 8.0.70+ · ClawBot / WeChat plugin · scan the image).
-3. Offer choices: **Scanned** / **New QR** / paste verify-code digits.
-4. Do **not** dump the whole JSON, and do **not** show only the liteapp link.
+2. Under it, print `user_hint`.
+3. Present `choice_card.options` as buttons / a choice card:
+   - **Scanned** → run L4b `login-wait`
+   - **New QR** → run L4a again
+   - **I have a verify code** → ask for digits, then `login-wait --verify-code …`
+4. Do **not** dump the whole JSON, do **not** show only the liteapp link, and do **not** say “reply scanned”.
 
-### L4b. Wait for scan (up to 180s)
+### L4b. Wait for scan (only after they pick **Scanned** or send digits)
 
 ```bash
 node "<ABS_REPO_DIR>/src/cli.mjs" login-wait --profile <BOT_SLUG> --timeout-sec 180
@@ -221,9 +227,9 @@ node "<ABS_REPO_DIR>/src/cli.mjs" login-wait --profile <BOT_SLUG> --timeout-sec 
 
 | Result | What to do |
 | --- | --- |
-| `need_verifycode` | Ask for the digits on the phone → `login-wait --verify-code <digits>` |
-| `expired` | Run `login-start` again, show a fresh QR |
-| `ok: true` | Read `userId` — that is `USER_ID_FROM_LOGIN` |
+| `need_verifycode` | Show a short “enter the digits on the phone” prompt → `login-wait --verify-code <digits>` |
+| `expired` / `timeout` | Offer **New QR** (re-run L4a) |
+| `ok: true` | Read `userId` → `USER_ID_FROM_LOGIN`, then continue L4c **immediately** (no second “type scanned”) |
 
 ### L4c. Bind
 
