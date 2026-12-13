@@ -51,6 +51,74 @@ export function buildQrPresentment(qrcodeImgContent, {
   };
 }
 
+/**
+ * Choice card for WeChat QR login. Keep labels short — chat UIs render them as buttons.
+ *
+ * @param {"ready"|"expired"|"timeout"|"need_verifycode"|"verify_code_blocked"|"superseded"} reason
+ */
+export function buildLoginChoiceCard(reason = "ready") {
+  const refresh = {
+    id: "refresh_qr",
+    label: "Refresh QR",
+    description: "Fetch a new WeChat login QR and replace the image above",
+    next: "login-start",
+  };
+  const scanned = {
+    id: "scanned",
+    label: "Scanned",
+    description: "I confirmed on the phone — poll login-wait now",
+    next: "login-wait --timeout-sec 180",
+  };
+  const verify = {
+    id: "verify_code",
+    label: "I have a verify code",
+    description: "Phone shows digits — paste them next",
+    next: "login-wait --verify-code <digits> --timeout-sec 180",
+  };
+
+  switch (String(reason || "ready")) {
+    case "expired":
+    case "timeout":
+    case "superseded":
+    case "verify_code_blocked":
+      return {
+        reason,
+        prompt: "This WeChat login QR is no longer valid. Refresh to get a new one.",
+        options: [refresh, verify],
+        primary: "refresh_qr",
+        rules: [
+          "Present Refresh QR as a clickable choice — do not ask the user to type.",
+          "On Refresh QR: run login-start, replace the old QR image with the new qr_markdown, and show the ready choice card again.",
+        ],
+      };
+    case "need_verifycode":
+      return {
+        reason,
+        prompt: "WeChat wants the digits shown on the phone.",
+        options: [verify, refresh, scanned],
+        primary: "verify_code",
+        rules: [
+          "Ask for the on-phone digits, then run login-wait --verify-code <digits>.",
+          "If the code window expired, offer Refresh QR.",
+        ],
+      };
+    case "ready":
+    default:
+      return {
+        reason: "ready",
+        prompt: "WeChat login QR is ready. After you scan (or if the phone asks for a code), pick one:",
+        options: [scanned, refresh, verify],
+        primary: "scanned",
+        rules: [
+          "Present these as clickable choices / a choice card — do not ask the user to type 'scanned'.",
+          "Do not run login-wait until the user picks Scanned or provides verify-code digits.",
+          "Refresh QR must always be available so an expired code can be replaced with one click.",
+          "When login-wait returns ok:true, continue bind + autostart without asking them to type again.",
+        ],
+      };
+  }
+}
+
 export function buildBaseInfo() {
   return {
     channel_version: CHANNEL_VERSION,

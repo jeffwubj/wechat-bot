@@ -25,6 +25,7 @@ import {
   DEFAULT_BOT_TYPE,
   DEFAULT_LONG_POLL_TIMEOUT_MS,
   FIXED_BASE_URL,
+  buildLoginChoiceCard,
   buildQrPresentment,
   createILinkClient,
   isApiErrorResponse,
@@ -132,35 +133,7 @@ async function cmdLoginStart(flags, stateFile, ilinkClient) {
         user_hint: present.user_hint,
         display_rule:
           "Render qr_markdown (or an image from qr_image_url) in chat. Do NOT paste only qrcode_url — chat UIs often fail to show a scannable QR from a bare link.",
-        choice_card: {
-          prompt: "WeChat login QR is ready. After you scan (or if the phone asks for a code), pick one:",
-          options: [
-            {
-              id: "scanned",
-              label: "Scanned",
-              description: "I confirmed on the phone — poll login-wait now",
-              next: "login-wait --timeout-sec 180",
-            },
-            {
-              id: "new_qr",
-              label: "New QR",
-              description: "This code expired or failed — fetch a fresh one",
-              next: "login-start",
-            },
-            {
-              id: "verify_code",
-              label: "I have a verify code",
-              description: "Phone shows digits — you will paste them next",
-              next: "login-wait --verify-code <digits> --timeout-sec 180",
-            },
-          ],
-          rules: [
-            "Present these as clickable choices / a choice card in chat — do not ask the user to type 'scanned'.",
-            "Do not run login-wait until the user picks Scanned or provides verify-code digits.",
-            "Do not rely on a silent background login-wait; the user must be able to pick New QR or enter a code.",
-            "When login-wait returns ok:true, continue bind + autostart without asking them to type again.",
-          ],
-        },
+        choice_card: buildLoginChoiceCard("ready"),
         stateFile,
       },
       null,
@@ -182,7 +155,17 @@ async function cmdLoginWait(flags, stateFile, ilinkClient) {
   const deadline = Date.now() + timeoutSec * 1000;
   while (Date.now() < deadline) {
     if (loadProfileState(stateFile).pendingLogin?.qrcode !== pending.qrcode) {
-      console.log(JSON.stringify({ ok: false, status: "superseded" }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            status: "superseded",
+            choice_card: buildLoginChoiceCard("superseded"),
+          },
+          null,
+          2,
+        ),
+      );
       process.exitCode = 2;
       return;
     }
@@ -194,13 +177,33 @@ async function cmdLoginWait(flags, stateFile, ilinkClient) {
     if (status.status === "scaned") {
       verifyCode = undefined;
     } else if (status.status === "need_verifycode") {
-      console.log(JSON.stringify({ ok: false, status: "need_verifycode" }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            status: "need_verifycode",
+            choice_card: buildLoginChoiceCard("need_verifycode"),
+          },
+          null,
+          2,
+        ),
+      );
       process.exitCode = 2;
       return;
     } else if (status.status === "scaned_but_redirect" && status.redirect_host) {
       pollingBaseUrl = `https://${status.redirect_host}`;
     } else if (status.status === "expired" || status.status === "verify_code_blocked") {
-      console.log(JSON.stringify({ ok: false, status: status.status }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            status: status.status,
+            choice_card: buildLoginChoiceCard(status.status),
+          },
+          null,
+          2,
+        ),
+      );
       process.exitCode = 2;
       return;
     } else if (status.status === "confirmed") {
@@ -234,7 +237,17 @@ async function cmdLoginWait(flags, stateFile, ilinkClient) {
     }
     await sleep(1000);
   }
-  console.log(JSON.stringify({ ok: false, status: "timeout" }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        ok: false,
+        status: "timeout",
+        choice_card: buildLoginChoiceCard("timeout"),
+      },
+      null,
+      2,
+    ),
+  );
   process.exitCode = 2;
 }
 

@@ -93,7 +93,7 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 
 1. **OS-aware.** Detect `darwin` / `win32` / `linux`. Do not use `chmod` / `pkill` / bash-only syntax on Windows.
 2. **One profile per Bot.** `BOT_SLUG` = lowercase `[a-z0-9_-]` from the Bot name. State lives in `~/.wechat-bot/profiles/<BOT_SLUG>/` (Windows: `%USERPROFILE%\.wechat-bot\profiles\<BOT_SLUG>\`). Never overwrite another Bot’s profile.
-3. **Quiet toward the user.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `New QR` / verify-code) — never ask them to type `scanned`, and never paste a bare login URL. Never print `bot_token`, `state.json`, or raw stack traces into chat.
+3. **Quiet toward the user.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `Refresh QR` / verify-code) — never ask them to type `scanned`, and never paste a bare login URL. Expired codes must be refreshable with one click. Never print `bot_token`, `state.json`, or raw stack traces into chat.
 4. **Secure by default.** After login, allowlist only the scanner’s `ilink_user_id`.
 
 ## L1 — Prerequisites
@@ -215,9 +215,10 @@ Required chat shape (one message):
 2. Under it, print `user_hint`.
 3. Present `choice_card.options` as buttons / a choice card:
    - **Scanned** → run L4b `login-wait`
-   - **New QR** → run L4a again
+   - **Refresh QR** → run L4a again, **replace** the old image with the new `qr_markdown`, show a fresh choice card
    - **I have a verify code** → ask for digits, then `login-wait --verify-code …`
 4. Do **not** dump the whole JSON, do **not** show only the liteapp link, and do **not** say “reply scanned”.
+5. If the QR ages out before they click Scanned, they can always hit **Refresh QR** — keep that option visible on every login card.
 
 ### L4b. Wait for scan (only after they pick **Scanned** or send digits)
 
@@ -227,8 +228,8 @@ node "<ABS_REPO_DIR>/src/cli.mjs" login-wait --profile <BOT_SLUG> --timeout-sec 
 
 | Result | What to do |
 | --- | --- |
-| `need_verifycode` | Show a short “enter the digits on the phone” prompt → `login-wait --verify-code <digits>` |
-| `expired` / `timeout` | Offer **New QR** (re-run L4a) |
+| `need_verifycode` | Use returned `choice_card` (verify-code primary). Ask for digits → `login-wait --verify-code <digits>` |
+| `expired` / `timeout` / `superseded` | Use returned `choice_card` — **Refresh QR** is primary. Re-run L4a, replace the image, show a new ready card |
 | `ok: true` | Read `userId` → `USER_ID_FROM_LOGIN`, then continue L4c **immediately** (no second “type scanned”) |
 
 ### L4c. Bind
@@ -428,7 +429,7 @@ Send one short ready card, then stay silent until WeChat traffic arrives.
 node "$REPO/src/cli.mjs" login-start --profile "$BOT_SLUG" --watch-bg
 # Render qr_markdown (image), then user_hint.
 # Never paste only qrcode_url / qrcode_img_content — chat won't show a scannable QR.
-# Offer choices: "I scanned" / "New QR"
+# Offer choice_card: Scanned / Refresh QR / verify-code
 ```
 
 After confirm:

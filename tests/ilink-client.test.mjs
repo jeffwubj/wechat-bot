@@ -8,6 +8,7 @@ import {
   CONTEXT_TOKEN_TTL_MS,
   ILINK_APP_CLIENT_VERSION,
   ILINK_APP_ID,
+  buildLoginChoiceCard,
   buildQrPresentment,
   extractInboundText,
   fetchQrCode,
@@ -74,6 +75,23 @@ test("buildQrPresentment turns iLink URL into markdown image card fields", () =>
   assert.match(present.qr_image_url, /data=https%3A%2F%2Fliteapp\.weixin\.qq\.com/);
   assert.equal(present.qr_markdown, `![WeChat login QR](${present.qr_image_url})`);
   assert.match(present.user_hint, /scan the QR image/);
+});
+
+test("buildLoginChoiceCard always exposes Refresh QR for expiry recovery", () => {
+  const ready = buildLoginChoiceCard("ready");
+  assert.equal(ready.primary, "scanned");
+  assert.deepEqual(
+    ready.options.map((o) => o.id),
+    ["scanned", "refresh_qr", "verify_code"],
+  );
+
+  const expired = buildLoginChoiceCard("expired");
+  assert.equal(expired.primary, "refresh_qr");
+  assert.equal(expired.options[0].id, "refresh_qr");
+  assert.equal(expired.options[0].next, "login-start");
+
+  const timedOut = buildLoginChoiceCard("timeout");
+  assert.equal(timedOut.primary, "refresh_qr");
 });
 
 test("getUpdates handles AbortError as timed_out=true and preserves cursor", async () => {
