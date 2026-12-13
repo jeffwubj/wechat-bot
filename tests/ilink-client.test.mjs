@@ -8,6 +8,7 @@ import {
   CONTEXT_TOKEN_TTL_MS,
   ILINK_APP_CLIENT_VERSION,
   ILINK_APP_ID,
+  buildQrPresentment,
   extractInboundText,
   fetchQrCode,
   getUpdates,
@@ -63,6 +64,16 @@ test("fetchQrCode and pollQrStatus follow iLink protocol headers and AbortError 
     },
   });
   assert.equal(abortRes.status, "wait");
+});
+
+test("buildQrPresentment turns iLink URL into markdown image card fields", () => {
+  const url = "https://liteapp.weixin.qq.com/q/abc?qrcode=1&bot_type=3";
+  const present = buildQrPresentment(url);
+  assert.equal(present.qrcode_url, url);
+  assert.match(present.qr_image_url, /^https:\/\/api\.qrserver\.com\/v1\/create-qr-code\//);
+  assert.match(present.qr_image_url, /data=https%3A%2F%2Fliteapp\.weixin\.qq\.com/);
+  assert.equal(present.qr_markdown, `![WeChat login QR](${present.qr_image_url})`);
+  assert.match(present.user_hint, /scan the QR image/);
 });
 
 test("getUpdates handles AbortError as timed_out=true and preserves cursor", async () => {

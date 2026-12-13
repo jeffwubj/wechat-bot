@@ -25,6 +25,7 @@ import {
   DEFAULT_BOT_TYPE,
   DEFAULT_LONG_POLL_TIMEOUT_MS,
   FIXED_BASE_URL,
+  buildQrPresentment,
   createILinkClient,
   isApiErrorResponse,
   isContextTokenValid,
@@ -116,13 +117,21 @@ async function cmdLoginStart(flags, stateFile, ilinkClient) {
     bgPid = child.pid ?? null;
   }
 
+  const present = buildQrPresentment(qr.qrcode_img_content);
   console.log(
     JSON.stringify(
       {
         bg_pid: bgPid,
         ok: true,
         qrcode: qr.qrcode,
+        // iLink field name kept for compatibility; value is a URL, not an image.
         qrcode_img_content: qr.qrcode_img_content,
+        qrcode_url: present.qrcode_url,
+        qr_image_url: present.qr_image_url,
+        qr_markdown: present.qr_markdown,
+        user_hint: present.user_hint,
+        display_rule:
+          "Render qr_markdown (or an image from qr_image_url) in chat. Do NOT paste only qrcode_url — chat UIs often fail to show a scannable QR from a bare link.",
         stateFile,
       },
       null,
@@ -224,8 +233,10 @@ async function cmdLogin(flags, stateFile, ilinkClient) {
     stateFile,
   );
 
-  console.error("\n请用手机微信（8.0.70+，含 ClawBot 插件）打开以下链接或扫码确认登录：");
-  console.error(qr.qrcode_img_content);
+  const present = buildQrPresentment(qr.qrcode_img_content);
+  console.error("\n请用手机微信（8.0.70+，含 ClawBot 插件）扫描下方二维码确认登录：");
+  console.error(present.qr_image_url);
+  console.error(`(backup link) ${present.qrcode_url}`);
   console.error("");
 
   let pollingBaseUrl = FIXED_BASE_URL;
@@ -635,7 +646,8 @@ async function main() {
   switch (cmd) {
     case "qr": {
       const qr = await ilinkClient.fetchQrCode({ botType: String(flags["bot-type"] || DEFAULT_BOT_TYPE) });
-      console.log(JSON.stringify(qr, null, 2));
+      const present = buildQrPresentment(qr.qrcode_img_content);
+      console.log(JSON.stringify({ ...qr, ...present }, null, 2));
       break;
     }
     case "login-start":

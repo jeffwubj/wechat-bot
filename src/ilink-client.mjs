@@ -21,6 +21,36 @@ export const DEFAULT_REPLY_CHUNK_CHARS = 1800;
 
 const LOSSLESS_ID_FIELDS = new Set(["message_id", "msg_id", "svr_id"]);
 
+/**
+ * Build chat-friendly QR presentment fields.
+ *
+ * iLink's `qrcode_img_content` is a **URL**, not an image. Chat UIs often
+ * render bare URLs as plain text, so bots must embed a QR *image* via markdown.
+ */
+export function buildQrPresentment(qrcodeImgContent, {
+  size = 280,
+  alt = "WeChat login QR",
+} = {}) {
+  const qrcodeUrl = String(qrcodeImgContent || "").trim();
+  if (!qrcodeUrl) {
+    return {
+      qrcode_url: "",
+      qr_image_url: "",
+      qr_markdown: "",
+      user_hint:
+        "WeChat 8.0.70+ · enable ClawBot / WeChat plugin · scan the QR image",
+    };
+  }
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(qrcodeUrl)}`;
+  return {
+    qrcode_url: qrcodeUrl,
+    qr_image_url: qrImageUrl,
+    qr_markdown: `![${alt}](${qrImageUrl})`,
+    user_hint:
+      "WeChat 8.0.70+ · enable ClawBot / WeChat plugin · scan the QR image (not the raw link)",
+  };
+}
+
 export function buildBaseInfo() {
   return {
     channel_version: CHANNEL_VERSION,
