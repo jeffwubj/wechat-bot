@@ -1,0 +1,14 @@
+{
+  "name": "wechat-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WeChat (iLink Bot API) gateway for local always-on bots (Orca) and sleepable Grok bots",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "check": "node --check src/*.mjs tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
