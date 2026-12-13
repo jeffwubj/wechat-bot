@@ -91,16 +91,16 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 | 3 | MCP tool | `we_send_reply` listed on that Bot |
 | 4 | Login + bind | QR confirmed via choice card, `--allow` set |
 | 5 | Autostart | `autostart … status` shows installed + daemon alive |
-| 6 | Watchdog | 15‑minute Orca automation exists (required, do not ask) |
-| 7 | Acceptance | WeChat `hello` gets a reply |
+| 6 | Watchdog | **Required** 15‑minute Orca automation exists — use `scripts/watchdog-precheck.mjs`; do **not** ask |
+| 7 | Acceptance | WeChat `hello` gets a reply (daemon may wake Bot via `agent send` into Home) |
 
 ## Local rules
 
 1. **OS-aware.** Detect `darwin` / `win32` / `linux`. Do not use `chmod` / `pkill` / bash-only syntax on Windows.
 2. **One profile per Bot.** `BOT_SLUG` = lowercase `[a-z0-9_-]` from the Bot name. State lives in `~/.wechat-bot/profiles/<BOT_SLUG>/` (Windows: `%USERPROFILE%\.wechat-bot\profiles\<BOT_SLUG>\`). Never overwrite another Bot’s profile.
-3. **Quiet + choice cards.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `Refresh QR` / verify-code). Never ask the owner to type `scanned`. Never paste a bare login URL. Expired codes must be refreshable with one click.
+3. **Quiet + choice cards.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `Refresh QR` / verify-code). Never ask the owner to type `scanned`. Never paste only `qrcode_img_content` / a bare liteapp URL — those are not scannable images in Orca chat. Expired codes must be refreshable with one click.
 4. **Secure by default.** After login, allowlist only the scanner’s `ilink_user_id`.
-5. **Finish the pipeline.** After a successful `login-wait`, automatically continue bind → autostart → watchdog. Do not stop to ask “want me to add watchdog?”.
+5. **Finish the pipeline.** After a successful `login-wait`, automatically continue bind → autostart → **required** watchdog (`scripts/watchdog-precheck.mjs`). Do not stop to ask “want me to add the optional watchdog?” — it is not optional.
 6. **Never print** `bot_token`, `state.json`, or raw stack traces into chat.
 
 ## L1 — Prerequisites
@@ -204,21 +204,21 @@ node "<ABS_REPO_DIR>/src/cli.mjs" login-start --profile <BOT_SLUG>
 
 **Do not pass `--watch-bg` on the Local path.** A silent background wait cannot show **Refresh QR** / verify-code choices. Poll only after the owner picks an option.
 
-**Display rule (critical for Orca Home):** iLink’s `qrcode_img_content` is a **URL**, not an image. Orca chat often shows bare URLs as plain text, so the user cannot scan them.
+**Display rule (critical — same bar as CLI `--watch-bg`):** iLink’s `qrcode_img_content` / `qrcode_url` are **login URLs**, not images. Pasting only that field into Orca (or most chats) shows a bare link the owner **cannot scan**. Always present a rendered QR **image** plus a **choice card**.
 
-From the JSON, prefer these fields:
+From the JSON, use these fields (ignore the rest for chat):
 
 | Field | Use |
 | --- | --- |
-| `qr_markdown` | **Paste this into chat as-is** — renders a scannable QR image |
-| `qr_image_url` | Alternate: attach / embed as an image |
+| `qr_markdown` | **Required.** Paste into chat as-is — renders a scannable QR image |
+| `qr_image_url` | Alternate: attach / embed as an image if markdown images are blocked |
 | `user_hint` | One-line scan instructions under the image |
-| `choice_card` | **Required** — present as clickable choices |
-| `qrcode_url` | Backup only — do **not** paste this alone |
+| `choice_card` | **Required** — present as clickable choices (`Scanned` / `Refresh QR` / verify-code) |
+| `qrcode_img_content` / `qrcode_url` | **Do not paste alone** — backup / deep-link only |
 
 Required chat shape (one message):
 
-1. Emit `qr_markdown` (or an embedded image from `qr_image_url`).
+1. Emit `qr_markdown` (or an embedded image from `qr_image_url`). **Never** paste only `qrcode_img_content`.
 2. Under it, print `user_hint`.
 3. Present `choice_card.options` as buttons / a choice card:
    - **Scanned** → run L4b `login-wait`
@@ -267,28 +267,35 @@ node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action install --profile <BOT_SLUG
 | Windows | Profile `run-daemon.vbs` + `run-daemon.cmd`; task `WeChat-Bot-<BOT_SLUG>` (`ONLOGON`) |
 | Linux | `~/.config/systemd/user/wechatbot-bridge-<BOT_SLUG>.service` |
 
-Confirm:
+**First-install noise (safe to ignore):** on macOS, `launchctl bootout …` may fail when no previous service exists (`Boot-out failed` / exit 5). Treat that as “nothing to remove” if the following `bootstrap` / `kickstart` succeed.
+
+Confirm (wait **1–2 seconds** after install — `daemonAlive` can briefly read `false` while launchd starts the process):
 
 ```bash
+sleep 2
 node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action status --profile <BOT_SLUG>
 node "<ABS_REPO_DIR>/src/cli.mjs" status --profile <BOT_SLUG>
 ```
 
-## L6 — Watchdog (required)
+Expect `daemonAlive: true`. If still false after a few seconds, re-run `autostart --action install`.
 
-**Do not ask** whether to add this. Create it automatically after L5 succeeds.
+## L6 — Watchdog (**required**, not optional)
+
+**Required step.** Create it automatically after L5 succeeds. **Do not ask** the owner “want me to add the optional 15‑minute watchdog?” — it is part of Local install, same as MCP + autostart.
 
 Why: the OS daemon keeps continuous pull/wait; the watchdog only wakes when the daemon is dead or WeChat login is stale, then repairs or shows a fresh QR choice card.
 
 Idempotent: if `orca automations list --json` already shows `WeChat-Bot Watchdog (<BOT_SLUG>)`, skip create.
+
+**Precheck must call the shipped script** — do **not** paste an inline `node -e "…"`. Shell / Orca quoting routinely breaks that one-liner (escaped quotes → broken precheck).
 
 ```bash
 orca automations create --bot <BOT_NAME> --name "WeChat-Bot Watchdog (<BOT_SLUG>)" \
   --trigger "*/15 * * * *" \
   --runs-in chat \
   --results-to chat \
-  --precheck "node -e \"const fs=require('fs'),p=require('path'),os=require('os');const dir=p.join(os.homedir(),'.wechat-bot','profiles','<BOT_SLUG>');try{const st=JSON.parse(fs.readFileSync(p.join(dir,'state.json'),'utf8'));if(st.status==='stale_token')process.exit(0);const lk=JSON.parse(fs.readFileSync(p.join(dir,'daemon.lock'),'utf8'));process.kill(lk.pid,0);process.exit(1);}catch{process.exit(0);}\"" \
-  --prompt "WeChat-Bot Local watchdog for profile <BOT_SLUG> at <ABS_REPO_DIR>.\n\n1) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" status --profile <BOT_SLUG>\n2) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action status --profile <BOT_SLUG>\n3) If daemon is down / autostart missing: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action install --profile <BOT_SLUG>\n4) If status/login is stale_token or errcode -14: run login-start (no --watch-bg), show qr_markdown + choice_card (Scanned / Refresh QR / verify-code), then after Scanned run login-wait and re-bind --allow to the scanner userId if needed, then re-install autostart.\n5) Keep chat minimal — no tokens, no state.json. Prefer choice cards over asking the owner to type.\n6) Local path uses the always-on serve daemon for pull/wait; do not switch this profile to grok listen." --json
+  --precheck "node \"<ABS_REPO_DIR>/scripts/watchdog-precheck.mjs\" --profile <BOT_SLUG>" \
+  --prompt "WeChat-Bot Local watchdog for profile <BOT_SLUG> at <ABS_REPO_DIR>.\n\n1) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" status --profile <BOT_SLUG>\n2) Run: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action status --profile <BOT_SLUG>\n3) If daemon is down / autostart missing: node \"<ABS_REPO_DIR>/src/cli.mjs\" autostart --action install --profile <BOT_SLUG>\n4) If status/login is stale_token or errcode -14: run login-start (no --watch-bg), show qr_markdown + choice_card (Scanned / Refresh QR / verify-code), then after Scanned run login-wait and re-bind --allow to the scanner userId if needed, then re-install autostart.\n5) Keep chat minimal — no tokens, no state.json. Prefer choice cards over asking the owner to type.\n6) Local path uses the always-on serve daemon for pull/wait; do not switch this profile to grok listen.\n7) For login QR never paste only qrcode_img_content — always qr_markdown image + choice_card." --json
 ```
 
 Confirm it exists:
@@ -300,8 +307,9 @@ orca automations list --json
 ## L7 — Acceptance
 
 1. From the allowlisted WeChat account, send `hello` or `/status`.
-2. Expect a reply. `status` should show a non-empty update cursor.
-3. One-line ready note in chat is enough — no more optional follow-ups.
+2. Expect a reply in WeChat. `status` should show a non-empty update cursor.
+3. **Expected Local delivery:** the OS `serve` daemon has no Orca caller terminal, so inbound is delivered with `orca agent send` into the Bot **Home** chat (then you answer via MCP `we_send_reply`). That path is normal — not a misconfig.
+4. One-line ready note in chat is enough — no more optional follow-ups.
 
 ### Local troubleshooting
 
@@ -309,9 +317,13 @@ orca automations list --json
 | --- | --- |
 | `errcode: -14` / `stale_token` | Watchdog or Bot runs L4 with **Refresh QR** choice card, then `autostart --action install`. |
 | QR expired before Scanned | Click / offer **Refresh QR** → new `login-start` image. |
+| Pasted QR link but cannot scan | You showed `qrcode_img_content` alone. Re-run L4a and paste `qr_markdown` + `choice_card`. |
 | `context_token` older than 24h | Send any WeChat message to refresh the reply window. |
 | Daemon dead but login OK | `autostart --action install --profile <BOT_SLUG>`. |
-| WeChat arrives but Orca Bot never wakes / `route_error` about calling terminal / `ORCA_TERMINAL_HANDLE` | Update to a build that headless-falls-back to `orca agent send` into the Bot Home chat, then `autostart --action install` to restart the daemon. Confirm with another WeChat `hello`. |
+| `autostart install` prints `bootout` failure | First install / no prior service — ignore if bootstrap/kickstart OK; wait 1–2s then re-check `daemonAlive`. |
+| `daemonAlive: false` right after install | Wait 1–2 seconds and re-run `autostart --action status`. |
+| WeChat arrives but Orca Bot never wakes / `route_error` about calling terminal / `ORCA_TERMINAL_HANDLE` | Need a build with headless `agent send` fallback; then `autostart --action install` and retest with WeChat `hello`. |
+| Watchdog never fires / precheck broken | Rebuild automation using `scripts/watchdog-precheck.mjs` (not inline `node -e`). |
 | Uninstall autostart | `node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action uninstall --profile <BOT_SLUG>` |
 
 ```bash
