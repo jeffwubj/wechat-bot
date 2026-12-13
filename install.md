@@ -2,6 +2,8 @@
 
 Pick **one** path that matches where your AI bot runs. Follow that section in order — written so a human or the bot itself can finish without guessing. Replace every `<ANGLE_BRACKET>` when the step that introduces it tells you what it is.
 
+**Bot rule:** after the owner picks a path, **do not ask permission for the remaining required steps**. Configure them automatically, keep chat minimal, and only pause for WeChat QR / verify-code choice cards.
+
 ---
 
 <table>
@@ -16,13 +18,13 @@ Pick **one** path that matches where your AI bot runs. Follow that section in or
 - You use **Orca**
 - You want WeChat → Bot replies automatically in the background
 
-**You will**
+**You will (all required)**
 
 1. Clone the repo & verify Node >= 20
 2. Register MCP tool `we_send_reply`
 3. Scan QR + allowlist yourself
-4. Install OS auto-start (`serve` daemon)
-5. Install the 15‑minute watchdog automation (required)
+4. Install OS auto-start (`serve` daemon for continuous pull/wait)
+5. Install the 15‑minute watchdog automation
 
 **[Jump to Local steps →](#local--orca-always-on-desktop)**
 
@@ -42,7 +44,7 @@ Pick **one** path that matches where your AI bot runs. Follow that section in or
 1. Clone onto the Box & create a profile
 2. Bind `--backend grok` + allowlist
 3. Add slash skills + a 20-minute routine
-4. Scan QR, then enter `listen`
+4. Scan QR (with choice card), then enter `listen`
 
 **[Jump to Grok steps →](#grok--sleepable-cloud-box)**
 
@@ -78,6 +80,8 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 
 **Who runs these steps:** the Orca Bot you are binding, or you in a terminal.
 
+**Local runtime model:** OS `serve` daemon does continuous pull/wait. Do **not** use grok `listen` on a Local profile. The 15‑minute watchdog only wakes when the daemon is dead or login is stale.
+
 ## Local checklist
 
 | # | Step | Done when |
@@ -85,17 +89,19 @@ Installs `--backend local` so WeChat can wake a local **Orca** Bot and get repli
 | 1 | Prerequisites | `node -v` ≥ 20, `orca --version` works, repo cloned |
 | 2 | Identify Bot | You have `BOT_NAME` + `BOT_SLUG` |
 | 3 | MCP tool | `we_send_reply` listed on that Bot |
-| 4 | Login + bind | QR scanned, `--allow` set to your WeChat id |
+| 4 | Login + bind | QR confirmed via choice card, `--allow` set |
 | 5 | Autostart | `autostart … status` shows installed + daemon alive |
-| 6 | Watchdog | 15‑minute Orca automation created (required) |
+| 6 | Watchdog | 15‑minute Orca automation exists (required, do not ask) |
 | 7 | Acceptance | WeChat `hello` gets a reply |
 
 ## Local rules
 
 1. **OS-aware.** Detect `darwin` / `win32` / `linux`. Do not use `chmod` / `pkill` / bash-only syntax on Windows.
 2. **One profile per Bot.** `BOT_SLUG` = lowercase `[a-z0-9_-]` from the Bot name. State lives in `~/.wechat-bot/profiles/<BOT_SLUG>/` (Windows: `%USERPROFILE%\.wechat-bot\profiles\<BOT_SLUG>\`). Never overwrite another Bot’s profile.
-3. **Quiet toward the user.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `Refresh QR` / verify-code) — never ask them to type `scanned`, and never paste a bare login URL. Expired codes must be refreshable with one click. Never print `bot_token`, `state.json`, or raw stack traces into chat.
+3. **Quiet + choice cards.** Show a scannable QR **image** (`qr_markdown`) plus a **choice card** (`Scanned` / `Refresh QR` / verify-code). Never ask the owner to type `scanned`. Never paste a bare login URL. Expired codes must be refreshable with one click.
 4. **Secure by default.** After login, allowlist only the scanner’s `ilink_user_id`.
+5. **Finish the pipeline.** After a successful `login-wait`, automatically continue bind → autostart → watchdog. Do not stop to ask “want me to add watchdog?”.
+6. **Never print** `bot_token`, `state.json`, or raw stack traces into chat.
 
 ## L1 — Prerequisites
 
@@ -144,7 +150,7 @@ git clone https://github.com/jeffwubj/wechat-bot.git
 Remember:
 
 - `REPO_DIR` — clone path
-- `ABS_REPO_DIR` — absolute form of that path (required for MCP + autostart)
+- `ABS_REPO_DIR` — absolute form of that path (required for MCP + autostart + watchdog)
 
 ## L2 — Identify the Bot
 
@@ -196,7 +202,7 @@ You should see `we_send_reply`.
 node "<ABS_REPO_DIR>/src/cli.mjs" login-start --profile <BOT_SLUG>
 ```
 
-**Do not pass `--watch-bg` on the Local path.** A silent background wait cannot show **New QR** / verify-code choices, and the user has no obvious way to tell the Bot they finished scanning. Poll only after they pick an option.
+**Do not pass `--watch-bg` on the Local path.** A silent background wait cannot show **Refresh QR** / verify-code choices. Poll only after the owner picks an option.
 
 **Display rule (critical for Orca Home):** iLink’s `qrcode_img_content` is a **URL**, not an image. Orca chat often shows bare URLs as plain text, so the user cannot scan them.
 
@@ -207,7 +213,7 @@ From the JSON, prefer these fields:
 | `qr_markdown` | **Paste this into chat as-is** — renders a scannable QR image |
 | `qr_image_url` | Alternate: attach / embed as an image |
 | `user_hint` | One-line scan instructions under the image |
-| `choice_card` | **Required** — present as clickable choices (do not ask them to type `scanned`) |
+| `choice_card` | **Required** — present as clickable choices |
 | `qrcode_url` | Backup only — do **not** paste this alone |
 
 Required chat shape (one message):
@@ -219,7 +225,7 @@ Required chat shape (one message):
    - **Refresh QR** → run L4a again, **replace** the old image with the new `qr_markdown`, show a fresh choice card
    - **I have a verify code** → ask for digits, then `login-wait --verify-code …`
 4. Do **not** dump the whole JSON, do **not** show only the liteapp link, and do **not** say “reply scanned”.
-5. If the QR ages out before they click Scanned, they can always hit **Refresh QR** — keep that option visible on every login card.
+5. Keep **Refresh QR** visible on every login card so an expired code is one click away.
 
 ### L4b. Wait for scan (only after they pick **Scanned** or send digits)
 
@@ -231,7 +237,7 @@ node "<ABS_REPO_DIR>/src/cli.mjs" login-wait --profile <BOT_SLUG> --timeout-sec 
 | --- | --- |
 | `need_verifycode` | Use returned `choice_card` (verify-code primary). Ask for digits → `login-wait --verify-code <digits>` |
 | `expired` / `timeout` / `superseded` | Use returned `choice_card` — **Refresh QR** is primary. Re-run L4a, replace the image, show a new ready card |
-| `ok: true` | Read `userId` → `USER_ID_FROM_LOGIN`, then continue L4c **immediately** (no second “type scanned”) |
+| `ok: true` | Read `userId` → `USER_ID_FROM_LOGIN`, then continue L4c → L5 → L6 **immediately** |
 
 ### L4c. Bind
 
@@ -245,10 +251,10 @@ Binding a Chat Session instead of a Bot? Replace `--bot <BOT_NAME>` with `--sess
 
 ## L5 — OS auto-start
 
-Installs a service and uses `daemon.lock` so only one poller runs per profile.
+Installs a service and uses `daemon.lock` so only one poller runs per profile. This is the Local continuous pull/wait path.
 
 ```bash
-# optional dry-run
+# dry-run first if useful
 node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action install --profile <BOT_SLUG> --dry-run
 
 # install + start
@@ -270,7 +276,9 @@ node "<ABS_REPO_DIR>/src/cli.mjs" status --profile <BOT_SLUG>
 
 ## L6 — Watchdog (required)
 
-**Do not ask** whether to add this. Create it automatically after L5 succeeds so the local Bot stays consistent: the OS daemon does the long-poll, and this automation only wakes when something is broken.
+**Do not ask** whether to add this. Create it automatically after L5 succeeds.
+
+Why: the OS daemon keeps continuous pull/wait; the watchdog only wakes when the daemon is dead or WeChat login is stale, then repairs or shows a fresh QR choice card.
 
 Idempotent: if `orca automations list --json` already shows `WeChat-Bot Watchdog (<BOT_SLUG>)`, skip create.
 
@@ -293,19 +301,22 @@ orca automations list --json
 
 1. From the allowlisted WeChat account, send `hello` or `/status`.
 2. Expect a reply. `status` should show a non-empty update cursor.
+3. One-line ready note in chat is enough — no more optional follow-ups.
 
 ### Local troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `errcode: -14` (login expired) | Daemon stops and alerts the Bot. Re-run L4, then `autostart --action install`. |
+| `errcode: -14` / `stale_token` | Watchdog or Bot runs L4 with **Refresh QR** choice card, then `autostart --action install`. |
+| QR expired before Scanned | Click / offer **Refresh QR** → new `login-start` image. |
 | `context_token` older than 24h | Send any WeChat message to refresh the reply window. |
+| Daemon dead but login OK | `autostart --action install --profile <BOT_SLUG>`. |
 | Uninstall autostart | `node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action uninstall --profile <BOT_SLUG>` |
 
 ```bash
 node "<ABS_REPO_DIR>/src/cli.mjs" status --profile <BOT_SLUG>
 node "<ABS_REPO_DIR>/src/cli.mjs" pull --profile <BOT_SLUG> --timeout-ms 3000
-node "<ABS_REPO_DIR>/src/cli.mjs" login --profile <BOT_SLUG>   # interactive QR
+node "<ABS_REPO_DIR>/src/cli.mjs" login-start --profile <BOT_SLUG>   # then show qr_markdown + choice_card
 ```
 
 ---
@@ -324,16 +335,17 @@ Installs on a **cloud Box** so personal WeChat can reach a sleepable **Grok Bot*
 | 2 | Bind | `--backend grok` saved; after login, `--allow` set |
 | 3 | Skills + instructions | `/we-send` etc. installed; Custom Instructions mention the profile |
 | 4 | 20-minute routine | `WeChat Inbox (<BOT_SLUG>)` exists |
-| 5 | First run | Token ready **or** QR scanned; then `listen` is running |
+| 5 | First run | Token ready **or** QR confirmed via choice card; then `listen` is running |
 | 6 | Acceptance | Allowlisted WeChat message gets a minimal reply |
 
 ## Grok rules
 
 1. **Minimal user-facing text.** No raw `@im.bot` / `@im.wechat` ids, no `elapsed_ms`, no script paths, no “still listening…” spam.
-2. **QR always with `--watch-bg`.** Expiry refreshes in the background. Render `qr_markdown` (image), never a bare `qrcode_url`.
-3. **After install/upgrade:** enter `chatting`, then silently `listen` for the first WeChat message.
-4. **Never print** `token` / `state.json` secrets.
-5. **Do not use `serve` / `autostart`.** Those are for `--backend local` only.
+2. **QR display.** Render `qr_markdown` (image) + `choice_card` (`Scanned` / `Refresh QR` / verify-code). Never paste only `qrcode_url`.
+3. **QR wait helper.** `login-start --watch-bg` may run in the background, but still show the choice card so the owner can refresh or enter a verify code.
+4. **After install/upgrade:** enter `chatting`, then silently `listen` for the first WeChat message.
+5. **Never print** `token` / `state.json` secrets.
+6. **Do not use `serve` / `autostart`.** Those are for `--backend local` only.
 
 ### Allowlist (important)
 
@@ -378,7 +390,7 @@ These are **Bot-side skills** (not CLI subcommands). Always pass `--profile <BOT
 | `/we-pull` | `pull --timeout-ms 5000`, handle **allowlisted** messages, `reply` |
 | `/we-status` | `status` → human summary only |
 | `/we-history` | read `recent_history` from the last `pull` / `listen` JSON (**no** `history` CLI) |
-| `/we-rebind` | `login-start --watch-bg` + show one clean QR card |
+| `/we-rebind` | `login-start --watch-bg` + show `qr_markdown` + `choice_card` |
 
 Example body for `/we-send`:
 
@@ -397,6 +409,7 @@ Ordinary 1:1 chat must NOT auto-forward to WeChat.
 Only /we-send (aliases: 发微信：… / /wx …) and explicit "send to WeChat" may call reply.
 Filter WeChat senders against the bound allowlist before acting.
 Keep replies minimal; never dump raw ids, timings, or JSON.
+For login QR: render qr_markdown + choice_card (Scanned / Refresh QR / verify-code).
 ```
 
 ## G4 — Routine: `WeChat Inbox (<BOT_SLUG>)` every 20 minutes
@@ -405,9 +418,9 @@ Keep replies minimal; never dump raw ids, timings, or JSON.
 1. status --profile <BOT_SLUG>
    - no token + waiting/scaned → exit quietly
    - need_verifycode → collect on-phone digits → login-wait --verify-code
-   - expired / timeout / uninitialized → login-start --watch-bg, send one clean QR card, exit
+   - expired / timeout / uninitialized → login-start --watch-bg, send qr_markdown + choice_card, exit
 2. pull --timeout-ms 5000
-   - stale_token → new QR, exit
+   - stale_token → login-start --watch-bg + Refresh QR choice card, exit
    - count === 0 → exit with zero output
 3. On messages: keep only allowlisted senders; do the work; write reply.txt;
    reply --text-file; then listen (2m chatting → 10m waiting @ 1m → offline).
@@ -439,11 +452,11 @@ Send one short ready card, then stay silent until WeChat traffic arrives.
 ```bash
 node "$REPO/src/cli.mjs" login-start --profile "$BOT_SLUG" --watch-bg
 # Render qr_markdown (image), then user_hint.
-# Never paste only qrcode_url / qrcode_img_content — chat won't show a scannable QR.
+# Never paste only qrcode_url / qrcode_img_content.
 # Offer choice_card: Scanned / Refresh QR / verify-code
 ```
 
-After confirm:
+After **Scanned** / successful `login-wait`:
 
 ```bash
 node "$REPO/src/cli.mjs" bind --profile "$BOT_SLUG" --backend grok --allow "<userId>"
@@ -461,7 +474,8 @@ Send `hello` from an allowlisted WeChat account. Expect a minimal reply.
 
 | Symptom | Fix |
 | --- | --- |
-| `errcode: -14` | Token stale → `login-start --watch-bg` again. |
+| `errcode: -14` | Token stale → `login-start --watch-bg` + **Refresh QR** choice card. |
+| QR expired | **Refresh QR** → replace image with new `qr_markdown`. |
 | `context_token` > 24h | User sends any WeChat message first to refresh the reply window. |
 | Accidental `serve` / `autostart` | Stop. Those paths are for `--backend local` only. |
 | Wrong WeChat account talking | Bot-side allowlist filter — re-check `bind --allow`. |

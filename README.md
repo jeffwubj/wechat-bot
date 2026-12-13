@@ -37,9 +37,10 @@
 
 Always-on desktop bridge for **Orca** (macOS / Windows / Linux).
 
-- Long-poll daemon (`serve`)
+- Long-poll daemon (`serve`) for continuous pull/wait
 - OS auto-start (launchd / Task Scheduler / systemd)
 - MCP tool `we_send_reply` pushes answers back to WeChat
+- 15‑minute watchdog repairs a dead daemon or stale login
 - Fail-closed allowlist — unknown senders are rejected
 
 </td>
@@ -60,7 +61,7 @@ Sleepable cloud bridge for **Grok Bot** on a Box.
 
 ### Shared capabilities
 
-- **QR login** — WeChat 8.0.70+ with ClawBot / WeChat plugin
+- **QR login with choice cards** — image QR + `Scanned` / `Refresh QR` / verify-code
 - **Multi-profile** — `~/.wechat-bot/profiles/<slug>/` per bot
 - **Inbound fence** — WeChat text arrives between `<<<` / `>>>` as untrusted data
 - **24h reply window** — `context_token`; long text auto-chunked
@@ -77,8 +78,8 @@ WeChat  ──iLink──►  wechat-bot  ──►  your AI bot
 ```
 
 1. **Choose a backend** that matches where your bot lives (desktop vs sleepable cloud).
-2. **Hand the install guide to the bot** (or follow it yourself) — clone, login, bind, start.
-3. **Scan the QR** from WeChat. After that, messages round-trip through the same bridge.
+2. **Hand [install.md](./install.md) to the bot** — it configures the required steps automatically and only pauses for QR / verify-code choice cards.
+3. **Scan the QR** from WeChat (or hit **Refresh QR** if it expired). After that, messages round-trip through the same bridge.
 
 <details>
 <summary><b>Security model (short)</b></summary>
