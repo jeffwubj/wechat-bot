@@ -118,10 +118,43 @@ export function normalizeSessionAddress(sessionId) {
   return raw.startsWith("orca_session_id:") ? raw : `orca_session_id:${raw}`;
 }
 
+/** True when this process is not an Orca chat/terminal caller (e.g. launchd serve). */
+export function hasOrcaCallerContext(env = process.env) {
+  return Boolean(env.ORCA_TERMINAL_HANDLE || env.ORCA_AGENT_SESSION_ID);
+}
+
+export function isMissingOrcaCallerError(err) {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  const code = err?.orcaError?.code;
+  return (
+    code === "missing_caller" ||
+    code === "caller_required" ||
+    /Could not determine the calling terminal/i.test(msg) ||
+    /ORCA_TERMINAL_HANDLE/i.test(msg)
+  );
+}
+
+export function pickBotChatSessionId(chatsResult, { chat } = {}) {
+  const chats = Array.isArray(chatsResult?.chats)
+    ? chatsResult.chats
+    : Array.isArray(chatsResult)
+      ? chatsResult
+      : [];
+  if (chats.length === 0) return null;
+  const want = chat === undefined || chat === null || chat === "" ? null : String(chat);
+  if (want && want !== "new") {
+    const exact = chats.find((c) => String(c?.id) === want);
+    if (exact?.id) return String(exact.id);
+  }
+  const home = chats.find((c) => c?.home === true) || chats[0];
+  return home?.id ? String(home.id) : null;
+}
+
 export function createOrcaBridge({
   orcaBin = DEFAULT_ORCA_BIN,
   runCommand = defaultRunCommand,
   defaultTimeoutMs = 30_000,
+  env = process.env,
 } = {}) {
   async function execJson(args, { stdinText, timeoutMs = defaultTimeoutMs, allowExitCodes = [0] } = {}) {
     const res = await runCommand(orcaBin, [...args, "--json"], { stdinText, timeoutMs });
@@ -131,6 +164,31 @@ export function createOrcaBridge({
       );
     }
     return parseOrcaJsonOutput(res.stdout, res.stderr, res.code, args.slice(0, 3).join(" "));
+  }
+
+  async function resolveBotChatSessionId({ botName, chat }) {
+    const listed = await execJson(
+      botName ? ["bot", "chats", "--bot", botName] : ["bot", "chats"],
+    );
+    const sessionId = pickBotChatSessionId(listed, { chat });
+    if (!sessionId) {
+      throw new Error(
+        `Orca bot "${botName}" has no chat session to deliver into (chat=${chat ?? "home"}).`,
+      );
+    }
+    return sessionId;
+  }
+
+  async function deliverToBotViaAgentChat({ botName, subject, body, chat }) {
+    const sessionId = await resolveBotChatSessionId({ botName, chat });
+    const text = subject ? `[${subject}]\n\n${String(body ?? "")}` : String(body ?? "");
+    const sendResult = await execJson(["agent", "send", normalizeSessionAddress(sessionId), text]);
+    return {
+      ...sendResult,
+      messageId: sendResult?.receipt?.requestId || sendResult?.mutation?.requestId || sendResult?.requestId || null,
+      delivery: "agent_send",
+      chatSessionId: sessionId,
+    };
   }
 
   return {
@@ -156,6 +214,11 @@ export function createOrcaBridge({
     /**
      * Send a message to an Orca Bot (`--to bot:<name>`).
      * Orca v1.4.308 requires explicit `--type handoff|question|status` and `--subject`.
+     *
+     * Headless Local `serve` (launchd / Task Scheduler / systemd) has no Orca caller
+     * context. In that case — or when orchestration refuses for a missing caller —
+     * fall back to `orca agent send` into the bot's Home chat (or `--chat` target).
+     * That still wakes the bot; replies continue via MCP `we_send_reply`.
      */
     async sendToBot({
       botName,
@@ -175,6 +238,18 @@ export function createOrcaBridge({
       if (!["question", "handoff", "status"].includes(type)) {
         throw new Error(`Invalid bot message type: ${type}`);
       }
+
+      const canUseAgentFallback =
+        type === "question" &&
+        (chat === undefined || chat === null || chat === "" || String(chat) !== "new") &&
+        (!files || files.length === 0) &&
+        item === undefined;
+
+      // Prefer agent-send when this process is clearly not an Orca caller (OS daemon).
+      if (canUseAgentFallback && !from && !hasOrcaCallerContext(env)) {
+        return deliverToBotViaAgentChat({ botName, subject, body, chat });
+      }
+
       const args = [
         "orchestration",
         "send",
@@ -196,7 +271,14 @@ export function createOrcaBridge({
       for (const filePath of files) {
         args.push("--file", String(filePath));
       }
-      return execJson(args, { stdinText: String(body ?? "") });
+      try {
+        return await execJson(args, { stdinText: String(body ?? "") });
+      } catch (err) {
+        if (canUseAgentFallback && isMissingOrcaCallerError(err)) {
+          return deliverToBotViaAgentChat({ botName, subject, body, chat });
+        }
+        throw err;
+      }
     },
 
     async createRun({ objective, from, retryRequest }) {

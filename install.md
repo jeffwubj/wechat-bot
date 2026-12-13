@@ -311,6 +311,7 @@ orca automations list --json
 | QR expired before Scanned | Click / offer **Refresh QR** → new `login-start` image. |
 | `context_token` older than 24h | Send any WeChat message to refresh the reply window. |
 | Daemon dead but login OK | `autostart --action install --profile <BOT_SLUG>`. |
+| WeChat arrives but Orca Bot never wakes / `route_error` about calling terminal / `ORCA_TERMINAL_HANDLE` | Update to a build that headless-falls-back to `orca agent send` into the Bot Home chat, then `autostart --action install` to restart the daemon. Confirm with another WeChat `hello`. |
 | Uninstall autostart | `node "<ABS_REPO_DIR>/src/cli.mjs" autostart --action uninstall --profile <BOT_SLUG>` |
 
 ```bash
